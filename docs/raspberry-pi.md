@@ -49,10 +49,11 @@ Check it works: `docker run --rm hello-world`.
 mkdir ~/open-plaato-keg && cd ~/open-plaato-keg
 curl -O https://raw.githubusercontent.com/tinkernord/open-plaato-keg/master/docker-compose.pi.yaml
 echo "UPDATE_TOKEN=$(openssl rand -hex 24)" > .env
+mkdir -p data && sudo chown 65534:65534 data
 docker compose -f docker-compose.pi.yaml up -d
 ```
 
-The `.env` file holds a secret that lets the server ask its updater (Watchtower) for an update; keep it private. Your data lives in `./data` next to the file.
+The `.env` file holds a secret that lets the server ask its updater (Watchtower) for an update; keep it private. Your data lives in `./data` next to the file. The `chown` line makes that folder writable for the server, which runs as an unprivileged user (without it the container keeps restarting with a "permission denied" error).
 
 Open `http://<the Pi's address>:8085`. The web interface shows no kegs yet.
 

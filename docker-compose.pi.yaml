@@ -5,8 +5,10 @@
 # Setup:
 #   1. Make a secret for the updater and put it in a file called .env next to this one:
 #        echo "UPDATE_TOKEN=$(openssl rand -hex 24)" > .env
-#   2. docker compose -f docker-compose.pi.yaml up -d
-#   3. Open http://<the Pi's address>:8085
+#   2. Make the data folder, owned by the user the server runs as (otherwise it cannot write to it):
+#        mkdir -p data && sudo chown 65534:65534 data
+#   3. docker compose -f docker-compose.pi.yaml up -d
+#   4. Open http://<the Pi's address>:8085
 #
 # Updates happen only when you press "Update now": Watchtower runs in API mode,
 # its port is not published (only the keg server can reach it, over Docker's
