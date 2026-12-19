@@ -231,7 +231,7 @@ defmodule OpenPlaatoKeg.KegDataProcessor do
     unit = KegData.get(id)[:beer_left_unit]
     detector = state[:pour_detector] || PourDetector.new(id)
 
-    {detector, pours} = PourDetector.update(detector, data, System.monotonic_time(:millisecond), unit)
+    {detector, pours} = PourDetector.update(detector, data, System.monotonic_time(:millisecond), unit, OpenPlaatoKeg.AppConfig.get(:min_pour_ml, 30))
     Enum.each(pours, &OpenPlaatoKeg.Notifications.last_pour(id, &1))
 
     Map.put(state, :pour_detector, detector)

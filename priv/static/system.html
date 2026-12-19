@@ -151,6 +151,15 @@
                   <p class="help" style="margin: -0.5rem 0 1rem;">Saved straight away. Shown as a pop-up on the Tap List and Kegs pages while they're open. Offline kegs are always marked on their cards.</p>
 
                   <div class="field">
+                    <label class="label" for="minPourMl">Smallest pour</label>
+                    <div class="control" style="display:flex; gap: 0.6rem; align-items: center;">
+                      <input class="input" type="number" id="minPourMl" min="0" step="any" style="max-width: 8rem;">
+                      <span id="pourUnitLabel">ml</span>
+                    </div>
+                    <p class="help">Small pours the keg doesn't measure itself are counted by weight when the drop is at least this much. 0 = only pours the keg reports.</p>
+                  </div>
+
+                  <div class="field">
                     <div class="control" style="display:flex; gap: 0.5rem; flex-wrap: wrap;">
                       <button class="button is-info" id="testNotificationBtn">Send test notification</button>
                       <button class="button is-light" id="systemNotificationsBtn" style="display:none;">Allow system notifications</button>
@@ -375,6 +384,40 @@
           }
         });
       }
+
+      // Stored in ml on the server; shown in the unit of the scale (the keg's own unit).
+      const POUR_UNITS = {   // keg unit → [label shown, ml per shown unit]. Beer is about 1 g per ml.
+        litre: ['ml', 1], kg: ['g', 1], gal: ['fl oz', 29.5735], lbs: ['oz', 28.3495]
+      };
+      const minPour = document.getElementById('minPourMl');
+      const pourLabel = document.getElementById('pourUnitLabel');
+      let pourUnit = POUR_UNITS.litre;
+      function showPour(ml) {
+        minPour.value = pourUnit[1] === 1 ? ml : Math.round(ml / pourUnit[1] * 10) / 10;
+        minPour.step = pourUnit[1] === 1 ? '5' : '0.1';
+        pourLabel.textContent = pourUnit[0];
+      }
+      const loadPour = () => fetch('/api/config/pours').then(r => r.json()).then(s => showPour(s.min_pour_ml)).catch(() => {});
+      // The unit of the first keg that has one; ml until a keg has reported.
+      fetch('/api/kegs').then(r => r.json())
+        .then(kegs => { const k = kegs.find(k => POUR_UNITS[k.beer_left_unit]); if (k) pourUnit = POUR_UNITS[k.beer_left_unit]; })
+        .catch(() => {}).finally(loadPour);
+      minPour.addEventListener('change', async () => {
+        const ml = Math.round(parseFloat(minPour.value) * pourUnit[1]);
+        try {
+          if (!(ml >= 0 && ml <= 500)) throw new Error('at most ' + (Math.round(500 / pourUnit[1] * 10) / 10) + ' ' + pourUnit[0]);
+          const res = await fetch('/api/config/pours', {
+            method: 'POST',
+            headers: { ...sameOriginHeader, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ min_pour_ml: ml })
+          });
+          if (!res.ok) throw new Error(res.status);
+          showPour(ml);
+        } catch (e) {
+          alert('Could not save: ' + e.message);
+          loadPour();
+        }
+      });
 
       document.getElementById('testNotificationBtn').addEventListener('click', async () => {
         const res = await fetch('/api/notifications/test', { method: 'POST', headers: sameOriginHeader });

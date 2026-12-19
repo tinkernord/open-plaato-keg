@@ -11,7 +11,8 @@ defmodule OpenPlaatoKeg.AppConfig do
     home_page: "taplist",
     time_format: "12h",
     notifications: %{},
-    update_check: true
+    update_check: true,
+    min_pour_ml: 30
   }
 
   @doc "Load persisted config from disk into Application env. Call once at startup."
@@ -33,7 +34,8 @@ defmodule OpenPlaatoKeg.AppConfig do
               home_page: Map.get(map, "home_page", @defaults.home_page),
               time_format: Map.get(map, "time_format", @defaults.time_format),
               notifications: Map.get(map, "notifications", @defaults.notifications),
-              update_check: Map.get(map, "update_check", @defaults.update_check)
+              update_check: Map.get(map, "update_check", @defaults.update_check),
+              min_pour_ml: Map.get(map, "min_pour_ml", @defaults.min_pour_ml)
             }
             Application.put_env(:open_plaato_keg, :app_config, Map.merge(@defaults, loaded))
 

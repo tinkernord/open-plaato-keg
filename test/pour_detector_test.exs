@@ -4,12 +4,12 @@ defmodule OpenPlaatoKeg.PourDetectorTest do
   alias OpenPlaatoKeg.PourDetector
 
   # Feeds packets (keyword lists) through the detector, `ms_between` apart.
-  defp run(packets, unit \\ "litre", ms_between \\ 500) do
+  defp run(packets, unit \\ "litre", ms_between \\ 500, min_ml \\ 30) do
     {_detector, pours} =
       packets
       |> Enum.with_index()
       |> Enum.reduce({PourDetector.new(), []}, fn {packet, i}, {d, acc} ->
-        {d, pours} = PourDetector.update(d, packet, i * ms_between, unit)
+        {d, pours} = PourDetector.update(d, packet, i * ms_between, unit, min_ml)
         {d, acc ++ pours}
       end)
 
@@ -111,6 +111,43 @@ defmodule OpenPlaatoKeg.PourDetectorTest do
       )
 
     assert pours == []
+  end
+
+  test "a small pour the keg reports as 0.00 L is measured by the weight" do
+    pours =
+      run([[amount_left: "1.730"], [is_pouring: "255"], [amount_left: "1.700"], [amount_left: "1.690"], [is_pouring: "0"], [last_pour_string: "0.00L"]])
+
+    assert [%{volume_text: "0.04 L"}] = pours
+  end
+
+  test "a 0.00 L pour with only scale noise is still not a pour" do
+    assert run([[amount_left: "1.700"], [is_pouring: "255"], [amount_left: "1.690"], [is_pouring: "0"], [last_pour_string: "0.00L"], [amount_left: "1.690"]]) == []
+  end
+
+  test "the smallest pour is configurable" do
+    small = [[amount_left: "1.700"], [is_pouring: "255"], [amount_left: "1.680"], [is_pouring: "0"], [last_pour_string: "0.00L"]]
+    assert run(small, "litre", 500, 30) == []
+    assert [%{volume_text: "0.02 L"}] = run(small, "litre", 500, 15)
+    assert run(small, "litre", 500, 0) == []
+  end
+
+  test "the smallest pour is converted to the keg's unit" do
+    # 30 ml is about 0.066 lbs: a drop of 0.05 lbs is too small, 0.08 lbs is enough
+    assert run([[amount_left: "5.00"], [is_pouring: "255"], [amount_left: "4.95"], [is_pouring: "0"], [last_pour_string: "0.00"]], "lbs") == []
+    assert [%{volume_text: "0.08 lbs"}] = run([[amount_left: "5.00"], [is_pouring: "255"], [amount_left: "4.92"], [is_pouring: "0"], [last_pour_string: "0.00"]], "lbs")
+  end
+
+  test "a 0.00 L pour whose weight returns to where it started is not a pour" do
+    assert run([[amount_left: "1.700"], [is_pouring: "255"], [amount_left: "1.900"], [amount_left: "1.700"], [is_pouring: "0"], [last_pour_string: "0.00L"]]) == []
+  end
+
+  test "the drop of a 0.00 L pour may arrive after the volume" do
+    assert [%{volume_text: "0.05 L"}] =
+             run([[amount_left: "1.700"], [is_pouring: "255"], [is_pouring: "0"], [last_pour_string: "0.00L"], [amount_left: "1.650"]])
+  end
+
+  test "a 0.00 L pour without a known amount is not guessed" do
+    assert run([[is_pouring: "255"], [is_pouring: "0"], [last_pour_string: "0.00L"]]) == []
   end
 
   test "consecutive pours each notify" do

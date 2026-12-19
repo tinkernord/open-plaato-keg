@@ -1398,6 +1398,23 @@ defmodule OpenPlaatoKeg.HttpRouter do
     end
   end
 
+  # The smallest pour (ml) that counts when the keg reports no volume of its own.
+  # Stored in millilitres; the page shows it in the unit of the scale (ml, g, fl oz or oz).
+  get "api/config/pours" do
+    json_response(conn, 200, %{min_pour_ml: OpenPlaatoKeg.AppConfig.get(:min_pour_ml, 30)})
+  end
+
+  post "api/config/pours" do
+    with :ok <- require_same_origin(conn),
+         ml when is_integer(ml) and ml >= 0 and ml <= 500 <- (conn.body_params || %{})["min_pour_ml"] do
+      OpenPlaatoKeg.AppConfig.put(:min_pour_ml, ml)
+      json_response(conn, 200, %{min_pour_ml: ml})
+    else
+      {:error, _} -> json_response(conn, 403, %{error: "cross_site_request"})
+      _ -> json_response(conn, 400, %{error: "min_pour_ml must be a whole number from 0 to 500"})
+    end
+  end
+
   post "api/notifications/test" do
     if require_same_origin(conn) == :ok do
       OpenPlaatoKeg.Notifications.send_test()

@@ -9,6 +9,12 @@ defmodule OpenPlaatoKeg.PourDetector do
       is_pouring "0"     pour ends
       last_pour_string   "0.33L" (and/or last_pour "0.330"), the poured volume
 
+  Small pours: the keg reports a volume of 0.00 for a sip or a splash it does
+  not measure itself. When that happens, the weight decides: if the amount
+  dropped by at least a few centilitres between the pour's start and now, that
+  drop is the volume (see `@min_weight_drop`). Pressing on the scale lowers
+  nothing for good, so it still does not count.
+
   Only a volume that follows a pour end counts: on (re)connect the keg resends
   its previous last-pour value without any pour.
 
@@ -32,9 +38,15 @@ defmodule OpenPlaatoKeg.PourDetector do
   # The amount must drop by at least this share of the reported volume.
   @min_drop_share 0.5
 
+  # The smallest pour (in millilitres of beer, about 1 g each) that counts when the keg
+  # itself reports no volume, in the keg's unit: how much of that unit is one litre.
+  @default_min_ml 30
+  @unit_per_litre %{"litre" => 1.0, "kg" => 1.0, "lbs" => 2.20462, "gal" => 0.264172}
+
   @unit_labels %{"litre" => "L", "kg" => "kg", "lbs" => "lbs", "gal" => "gal"}
 
   defstruct keg_id: nil,
+            min_ml: @default_min_ml,
             pouring?: false,
             amount: nil,
             amount_before: nil,
@@ -50,10 +62,14 @@ defmodule OpenPlaatoKeg.PourDetector do
   @doc """
   Processes one decoded packet (a keyword list of keg properties).
   `unit` is the keg's beer_left_unit ("litre", "kg", ...), used to label a
-  numeric last_pour. Returns `{detector, finished_pours}`.
+  numeric last_pour. `min_ml` is the smallest weight drop, in millilitres, that
+  counts as a pour when the keg reports no volume (0 = never go by weight).
+  Returns `{detector, finished_pours}`.
   """
   @spec update(t(), keyword(), integer(), String.t() | nil) :: {t(), [pour()]}
-  def update(%__MODULE__{} = detector, data, now_ms, unit) do
+  def update(%__MODULE__{} = detector, data, now_ms, unit, min_ml \\ @default_min_ml) do
+    detector = %{detector | min_ml: min_ml}
+
     {detector, pours} =
       Enum.reduce(data, {expire(detector, now_ms), []}, fn {key, value}, {d, pours} ->
         case step(d, key, value, now_ms, unit) do
@@ -63,6 +79,11 @@ defmodule OpenPlaatoKeg.PourDetector do
       end)
 
     {detector, Enum.reverse(pours)}
+  end
+
+  defp expire(%{pending: %{derived: true, deadline: deadline}} = d, now) when now > deadline do
+    log(d, "skipped: no volume reported and the amount dropped only #{fmt(drop(d))}")
+    %{d | pending: nil}
   end
 
   defp expire(%{pending: %{deadline: deadline, pour: pour}} = d, now) when now > deadline do
@@ -76,7 +97,7 @@ defmodule OpenPlaatoKeg.PourDetector do
 
   defp expire(d, _now), do: d
 
-  defp step(d, :amount_left, value, _now, _unit) do
+  defp step(d, :amount_left, value, _now, unit) do
     case parse_number(value) do
       nil ->
         {d, nil}
@@ -85,6 +106,12 @@ defmodule OpenPlaatoKeg.PourDetector do
         d = %{d | amount: amount}
 
         case d.pending do
+          %{derived: true} ->
+            case weight_pour(d, unit) do
+              nil -> {d, nil}
+              pour -> {%{d | pending: nil}, pour}
+            end
+
           %{pour: pour} ->
             if dropped_enough?(d, pour.volume) do
               log(
@@ -146,6 +173,23 @@ defmodule OpenPlaatoKeg.PourDetector do
       false ->
         {d, nil}
 
+      zero when is_float(zero) and zero <= 0 ->
+        # The keg measured no volume: let the weight decide.
+        d = %{d | ended_at: nil}
+
+        cond do
+          d.min_ml <= 0 ->
+            log(d, "ignoring #{key}=#{value}: no volume")
+            {d, nil}
+
+          pour = weight_pour(d, unit) ->
+            {d, pour}
+
+          true ->
+            log(d, "#{key}=#{value}: no volume, amount #{fmt(d.amount_before)} → #{fmt(d.amount)}: waiting up to #{div(@window_ms, 1000)} s for a drop of at least #{fmt(min_weight_drop(d.min_ml, unit))}")
+            {%{d | pending: %{derived: true, deadline: now + @window_ms}}, nil}
+        end
+
       _no_volume ->
         log(d, "ignoring #{key}=#{value}: no volume")
         {d, nil}
@@ -153,6 +197,23 @@ defmodule OpenPlaatoKeg.PourDetector do
   end
 
   defp step(d, _key, _value, _now, _unit), do: {d, nil}
+
+  # A pour measured by the scale alone: the drop since the pour started.
+  defp weight_pour(d, unit) do
+    min = min_weight_drop(d.min_ml, unit)
+
+    case drop(d) do
+      drop when is_float(drop) and min > 0 and drop >= min ->
+        text = String.trim("#{format(drop)} #{Map.get(@unit_labels, unit, unit || "")}")
+        log(d, "detected #{text} from the weight alone: amount #{fmt(d.amount_before)} → #{fmt(d.amount)}")
+        %{volume: drop, volume_text: text}
+
+      _ ->
+        nil
+    end
+  end
+
+  defp min_weight_drop(min_ml, unit), do: min_ml / 1000 * Map.get(@unit_per_litre, unit, 1.0)
 
   defp awaiting_volume?(%{ended_at: nil}, _now), do: false
   defp awaiting_volume?(%{ended_at: ended_at}, now), do: now - ended_at <= @window_ms

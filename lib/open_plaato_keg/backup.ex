@@ -82,7 +82,7 @@ defmodule OpenPlaatoKeg.Backup do
   end
 
   defp export_config(secrets?) do
-    keys = [:theme, :home_page, :time_format, :notifications, :airlock_enabled] ++ if(secrets?, do: @secret_config, else: [])
+    keys = [:theme, :home_page, :time_format, :notifications, :airlock_enabled, :min_pour_ml] ++ if(secrets?, do: @secret_config, else: [])
     AppConfig.all() |> Map.take(keys) |> drop_nils()
   end
 
@@ -318,7 +318,8 @@ defmodule OpenPlaatoKeg.Backup do
       {:home_page, one_of(map["home_page"], ["taplist", "kegs"])},
       {:time_format, one_of(map["time_format"], ["12h", "24h"])},
       {:notifications, notifications(map["notifications"])},
-      {:airlock_enabled, if(is_boolean(map["airlock_enabled"]), do: map["airlock_enabled"])}
+      {:airlock_enabled, if(is_boolean(map["airlock_enabled"]), do: map["airlock_enabled"])},
+      {:min_pour_ml, case map["min_pour_ml"] do ml when is_integer(ml) and ml >= 0 and ml <= 500 -> ml; _ -> nil end}
       | Enum.map(@secret_config, fn key ->
           value = map[Atom.to_string(key)]
           {key, if(is_binary(value) and String.length(value) <= @max_text, do: value)}
