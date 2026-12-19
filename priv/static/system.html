@@ -155,6 +155,7 @@
                     <div class="control" style="display:flex; gap: 0.6rem; align-items: center;">
                       <input class="input" type="number" id="minPourMl" min="0" step="any" style="max-width: 8rem;">
                       <span id="pourUnitLabel">ml</span>
+                      <span id="pourSaved" class="help" style="margin: 0; color: #4ade80;"></span>
                     </div>
                     <p class="help">Small pours the keg doesn't measure itself are counted by weight when the drop is at least this much. 0 = only pours the keg reports.</p>
                   </div>
@@ -402,22 +403,36 @@
       fetch('/api/kegs').then(r => r.json())
         .then(kegs => { const k = kegs.find(k => POUR_UNITS[k.beer_left_unit]); if (k) pourUnit = POUR_UNITS[k.beer_left_unit]; })
         .catch(() => {}).finally(loadPour);
-      minPour.addEventListener('change', async () => {
+      // Saves a second after typing stops, and when the box is left.
+      const pourSaved = document.getElementById('pourSaved');
+      let pourTimer;
+      async function savePour(announceErrors) {
+        clearTimeout(pourTimer);
         const ml = Math.round(parseFloat(minPour.value) * pourUnit[1]);
         try {
-          if (!(ml >= 0 && ml <= 500)) throw new Error('at most ' + (Math.round(500 / pourUnit[1] * 10) / 10) + ' ' + pourUnit[0]);
+          if (!(ml >= 0 && ml <= 500)) {
+            if (!announceErrors) return;
+            throw new Error('at most ' + (Math.round(500 / pourUnit[1] * 10) / 10) + ' ' + pourUnit[0]);
+          }
           const res = await fetch('/api/config/pours', {
             method: 'POST',
             headers: { ...sameOriginHeader, 'Content-Type': 'application/json' },
             body: JSON.stringify({ min_pour_ml: ml })
           });
           if (!res.ok) throw new Error(res.status);
-          showPour(ml);
+          pourSaved.textContent = 'Saved';
+          setTimeout(() => { pourSaved.textContent = ''; }, 2500);
         } catch (e) {
           alert('Could not save: ' + e.message);
           loadPour();
         }
+      }
+      minPour.addEventListener('input', () => {
+        pourSaved.textContent = '';
+        clearTimeout(pourTimer);
+        pourTimer = setTimeout(() => savePour(false), 1000);
       });
+      minPour.addEventListener('change', () => savePour(true));
 
       document.getElementById('testNotificationBtn').addEventListener('click', async () => {
         const res = await fetch('/api/notifications/test', { method: 'POST', headers: sameOriginHeader });
