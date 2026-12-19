@@ -150,14 +150,26 @@
       transition: background 0.3s;
     }
 
-    .tap-card.is-pouring {
-      box-shadow: inset 0 0 0 2px var(--green), 0 0 0 0 rgba(34, 197, 94, 0.55);
-      animation: pour-glow 1.4s ease-in-out infinite;
+    /* The glow is a layer that only fades in and out (smooth on any screen). The
+       card is rebuilt on every keg update, so --glow-delay starts
+       each new copy at the point of the cycle the clock says it is at, instead of
+       from the beginning (which looked like a jerk back). */
+    .tap-card.is-pouring { box-shadow: inset 0 0 0 2px var(--green); }
+
+    .tap-card.is-pouring::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      box-shadow: inset 0 0 0 3px var(--green), 0 0 28px 6px rgba(34, 197, 94, 0.6);
+      opacity: 0.25;
+      animation: pour-glow 2.4s ease-in-out infinite;
+      animation-delay: var(--glow-delay, 0s);
     }
 
     @keyframes pour-glow {
-      0%, 100% { box-shadow: inset 0 0 0 2px var(--green), 0 0 6px 0 rgba(34, 197, 94, 0.35); }
-      50%      { box-shadow: inset 0 0 0 3px var(--green), 0 0 26px 6px rgba(34, 197, 94, 0.55); }
+      0%, 100% { opacity: 0.25; }
+      50%      { opacity: 1; }
     }
 
     /* Left color accent bar */
@@ -224,7 +236,8 @@
       border-radius: 999px;
       padding: 0.15rem 0.7rem;
       letter-spacing: 0.08em;
-      animation: pulse-text 1.2s ease-in-out infinite;
+      animation: pulse-text 2.4s ease-in-out infinite;
+      animation-delay: var(--glow-delay, 0s);
     }
 
     @keyframes pulse-text {
@@ -598,6 +611,8 @@
 
       const card = document.createElement('div');
       card.className = 'tap-card' + (isPouring ? ' is-pouring' : '');
+      // Both animations last 2.4 s: continue the cycle where the clock is.
+      card.style.setProperty('--glow-delay', `-${Date.now() % 2400}ms`);
       card.dataset.tapId = tap.id;
       card.dataset.kegId = tap.keg_id || '';
 
